@@ -56,7 +56,8 @@ export function normalizeUrl(raw: string): { url: URL; normalized: string; platf
   const platform = detectPlatform(url);
   const out = new URL(url.toString());
   out.protocol = "https:";
-  out.hash = "";
+  // Hash-routed pages ("#/path", "#!/path") are distinct pages; other fragments are anchors.
+  if (!/^#!?\//.test(out.hash)) out.hash = "";
   out.hostname = out.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.)/, "");
 
   if (platform === "youtube") {
