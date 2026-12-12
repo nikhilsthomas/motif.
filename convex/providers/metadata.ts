@@ -60,11 +60,7 @@ const youtube: MetadataProvider = {
     const id = new URL(normalizeUrl(url).normalized).searchParams.get("v");
     if (!key || !id) return result;
     // The Data API also covers public videos whose oEmbed is disabled (embedding off).
-    const res = await fetchWithTimeout(
-      `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${id}&key=${key}`,
-    );
-    if (!res.ok) return result;
-    const data = (await readJson(res)) as {
+    let data: {
       items?: {
         snippet?: {
           title?: string;
@@ -74,6 +70,17 @@ const youtube: MetadataProvider = {
         };
       }[];
     };
+    try {
+      const res = await fetchWithTimeout(
+        `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${id}&key=${key}`,
+      );
+      if (!res.ok) return result;
+      data = (await readJson(res)) as typeof data;
+    } catch (err) {
+      // Keep usable oEmbed metadata when only the description lookup is failing.
+      if (result.status === "completed") return result;
+      throw err;
+    }
     const snippet = data.items?.[0]?.snippet;
     if (!snippet) return result;
     if (result.status === "completed") {
