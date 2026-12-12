@@ -1,0 +1,289 @@
+import { v } from "convex/values";
+import { internalAction, internalMutation, internalQuery } from "./_generated/server";
+import type { ActionCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
+import { fetchMetadata } from "./providers/metadata";
+import { extractPlaces } from "./providers/extraction";
+import { verificationProviderId, verifyPlace } from "./providers/verification";
+import { TransientProviderError } from "./providers/http";
+import { placeCategory, saveStatus, stageStatus } from "./schema";
+import { refreshReviewStatus } from "./lib/reviews";
+
+const MAX_ATTEMPTS = 3;
+
+export const getSave = internalQuery({
+  args: { saveId: v.id("saves") },
+  handler: (ctx, { saveId }) => ctx.db.get(saveId),
+});
+
+export const pendingMentions = internalQuery({
+  args: { saveId: v.id("saves") },
+  handler: async (ctx, { saveId }) =>
+    (
+      await ctx.db
+        .query("placeMentions")
+        .withIndex("by_save", (q) => q.eq("saveId", saveId))
+        .collect()
+    ).filter((m) => m.reviewStatus !== "rejected" && !m.placeId),
+});
+
+export const patchSave = internalMutation({
+  args: {
+    saveId: v.id("saves"),
+    status: v.optional(saveStatus),
+    incrementAttempts: v.optional(v.boolean()),
+    lastError: v.optional(v.string()),
+    clearError: v.optional(v.boolean()),
+    title: v.optional(v.string()),
+    description: v.optional(v.string()),
+    authorName: v.optional(v.string()),
+    authorUrl: v.optional(v.string()),
+    thumbnailUrl: v.optional(v.string()),
+    siteName: v.optional(v.string()),
+    metadataStatus: v.optional(stageStatus),
+    metadataProvider: v.optional(v.string()),
+    metadataMessage: v.optional(v.string()),
+    metadataFetchedAt: v.optional(v.number()),
+    extractionStatus: v.optional(stageStatus),
+    extractionProvider: v.optional(v.string()),
+    extractionMessage: v.optional(v.string()),
+    extractedAt: v.optional(v.number()),
+    verificationStatus: v.optional(stageStatus),
+    verificationProvider: v.optional(v.string()),
+    verificationMessage: v.optional(v.string()),
+    verifiedAt: v.optional(v.number()),
+  },
+  handler: async (ctx, { saveId, incrementAttempts, clearError, ...fields }) => {
+    const save = await ctx.db.get(saveId);
+    if (!save) return;
+    const now = Date.now();
+    const patch: Partial<Doc<"saves">> = { ...fields, updatedAt: now };
+    if (incrementAttempts) {
+      patch.attempts = save.attempts + 1;
+      patch.lastAttemptAt = now;
+    }
+    if (clearError) patch.lastError = undefined;
+    await ctx.db.patch(saveId, patch);
+  },
+});
+
+export const recordExtraction = internalMutation({
+  args: {
+    saveId: v.id("saves"),
+    provider: v.string(),
+    places: v.array(
+      v.object({
+        name: v.string(),
+        category: placeCategory,
+        city: v.optional(v.string()),
+        country: v.optional(v.string()),
+        evidence: v.optional(v.string()),
+        confidence: v.optional(v.number()),
+      }),
+    ),
+  },
+  handler: async (ctx, { saveId, provider, places }) => {
+    const existing = await ctx.db
+      .query("placeMentions")
+      .withIndex("by_save", (q) => q.eq("saveId", saveId))
+      .collect();
+    // Re-runs replace unreviewed AI suggestions but keep anything the user touched.
+    for (const m of existing) {
+      if (m.origin === "ai" && m.reviewStatus === "pending") await ctx.db.delete(m._id);
+    }
+    const kept = new Set(
+      existing
+        .filter((m) => m.origin === "manual" || m.reviewStatus !== "pending")
+        .map((m) => m.name.toLowerCase()),
+    );
+    const now = Date.now();
+    for (const p of places) {
+      if (kept.has(p.name.toLowerCase())) continue;
+      await ctx.db.insert("placeMentions", {
+        saveId,
+        ...p,
+        origin: "ai",
+        originProvider: provider,
+        reviewStatus: "pending",
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+  },
+});
+
+export const linkVerifiedPlace = internalMutation({
+  args: {
+    mentionId: v.id("placeMentions"),
+    provider: v.string(),
+    providerPlaceId: v.string(),
+    name: v.string(),
+    address: v.optional(v.string()),
+    lat: v.optional(v.number()),
+    lng: v.optional(v.number()),
+    providerUrl: v.optional(v.string()),
+  },
+  handler: async (ctx, { mentionId, ...place }) => {
+    const mention = await ctx.db.get(mentionId);
+    if (!mention) return;
+    const now = Date.now();
+    const existing = await ctx.db
+      .query("places")
+      .withIndex("by_providerPlaceId", (q) =>
+        q.eq("provider", place.provider).eq("providerPlaceId", place.providerPlaceId),
+      )
+      .first();
+    const placeId =
+      existing?._id ??
+      (await ctx.db.insert("places", {
+        ...place,
+        category: mention.category,
+        city: mention.city,
+        country: mention.country,
+        verification: "verified",
+        verifiedAt: now,
+        createdAt: now,
+        updatedAt: now,
+      }));
+    await ctx.db.patch(mentionId, { placeId, updatedAt: now });
+  },
+});
+
+export const finalize = internalMutation({
+  args: { saveId: v.id("saves") },
+  handler: async (ctx, { saveId }) => {
+    await ctx.db.patch(saveId, { status: "needs_review", updatedAt: Date.now() });
+    await refreshReviewStatus(ctx, saveId);
+  },
+});
+
+/** Verifies unlinked mentions for a save. Returns the stage outcome. */
+async function verifyMentions(
+  ctx: ActionCtx,
+  saveId: Doc<"saves">["_id"],
+) {
+  const provider = verificationProviderId();
+  if (!provider) {
+    return {
+      verificationStatus: "not_configured" as const,
+      verificationMessage: "Place verification needs GOOGLE_PLACES_API_KEY.",
+    };
+  }
+  const mentions = await ctx.runQuery(internal.processing.pendingMentions, { saveId });
+  let notFound = 0;
+  for (const m of mentions) {
+    const result = await verifyPlace(m);
+    if (result.status === "found") {
+      await ctx.runMutation(internal.processing.linkVerifiedPlace, {
+        mentionId: m._id,
+        ...result.place,
+      });
+    } else notFound++;
+  }
+  return {
+    verificationStatus: "completed" as const,
+    verificationProvider: provider,
+    verificationMessage: notFound ? `${notFound} place(s) could not be matched.` : undefined,
+    verifiedAt: Date.now(),
+  };
+}
+
+export const processSave = internalAction({
+  args: { saveId: v.id("saves") },
+  handler: async (ctx, { saveId }) => {
+    const save = await ctx.runQuery(internal.processing.getSave, { saveId });
+    if (!save) return;
+
+    await ctx.runMutation(internal.processing.patchSave, {
+      saveId,
+      status: "fetching_metadata",
+      incrementAttempts: true,
+    });
+
+    try {
+      const meta = await fetchMetadata(save.sourceUrl, save.platform);
+      await ctx.runMutation(internal.processing.patchSave, {
+        saveId,
+        status: "extracting",
+        metadataStatus: meta.status,
+        metadataProvider: meta.provider,
+        metadataMessage: meta.message,
+        metadataFetchedAt: Date.now(),
+        title: meta.title,
+        description: meta.description,
+        authorName: meta.authorName,
+        authorUrl: meta.authorUrl,
+        thumbnailUrl: meta.thumbnailUrl,
+        siteName: meta.siteName,
+      });
+
+      const extraction = await extractPlaces({
+        platform: save.platform,
+        title: meta.title,
+        description: meta.description,
+        authorName: meta.authorName,
+        note: save.note,
+      });
+      if (extraction.status === "completed") {
+        await ctx.runMutation(internal.processing.recordExtraction, {
+          saveId,
+          provider: extraction.provider,
+          places: extraction.places,
+        });
+      }
+      await ctx.runMutation(internal.processing.patchSave, {
+        saveId,
+        status: "verifying",
+        extractionStatus: extraction.status,
+        extractionProvider: extraction.provider,
+        extractionMessage:
+          extraction.status === "completed"
+            ? extraction.places.length
+              ? undefined
+              : "No named places were found in the caption or title."
+            : extraction.message,
+        extractedAt: Date.now(),
+      });
+
+      const verification = await verifyMentions(ctx, saveId);
+      await ctx.runMutation(internal.processing.patchSave, {
+        saveId,
+        clearError: true,
+        ...verification,
+      });
+      await ctx.runMutation(internal.processing.finalize, { saveId });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : String(err);
+      const attempts = save.attempts + 1;
+      if (err instanceof TransientProviderError && attempts < MAX_ATTEMPTS) {
+        await ctx.runMutation(internal.processing.patchSave, {
+          saveId,
+          status: "queued",
+          lastError: message,
+        });
+        await ctx.scheduler.runAfter(2 ** attempts * 5_000, internal.processing.processSave, {
+          saveId,
+        });
+      } else {
+        await ctx.runMutation(internal.processing.patchSave, {
+          saveId,
+          status: "failed",
+          lastError: message,
+        });
+      }
+    }
+  },
+});
+
+export const verifyManualMention = internalAction({
+  args: { saveId: v.id("saves") },
+  handler: async (ctx, { saveId }) => {
+    try {
+      await verifyMentions(ctx, saveId);
+    } catch {
+      // Manual places stay unverified if the provider is unreachable.
+    }
+    await ctx.runMutation(internal.places.ensureConfirmedPlaces, { saveId });
+  },
+});

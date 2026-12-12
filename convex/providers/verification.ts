@@ -1,0 +1,70 @@
+import { fetchWithTimeout } from "./http";
+
+export type VerifiedPlace = {
+  provider: string;
+  providerPlaceId: string;
+  name: string;
+  address?: string;
+  lat?: number;
+  lng?: number;
+  providerUrl?: string;
+};
+
+export type VerificationResult =
+  | { status: "found"; place: VerifiedPlace }
+  | { status: "not_found" }
+  | { status: "not_configured"; message: string };
+
+export function verificationProviderId(): string | null {
+  return process.env.GOOGLE_PLACES_API_KEY ? "google_places" : null;
+}
+
+export async function verifyPlace(query: {
+  name: string;
+  city?: string;
+  country?: string;
+}): Promise<VerificationResult> {
+  const key = process.env.GOOGLE_PLACES_API_KEY;
+  if (!key) {
+    return {
+      status: "not_configured",
+      message: "Place verification needs GOOGLE_PLACES_API_KEY.",
+    };
+  }
+  const res = await fetchWithTimeout("https://places.googleapis.com/v1/places:searchText", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "X-Goog-Api-Key": key,
+      "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri",
+    },
+    body: JSON.stringify({
+      textQuery: [query.name, query.city, query.country].filter(Boolean).join(", "),
+      pageSize: 1,
+    }),
+  });
+  if (!res.ok) return { status: "not_found" };
+  const data = (await res.json()) as {
+    places?: {
+      id: string;
+      displayName?: { text?: string };
+      formattedAddress?: string;
+      location?: { latitude: number; longitude: number };
+      googleMapsUri?: string;
+    }[];
+  };
+  const p = data.places?.[0];
+  if (!p) return { status: "not_found" };
+  return {
+    status: "found",
+    place: {
+      provider: "google_places",
+      providerPlaceId: p.id,
+      name: p.displayName?.text ?? query.name,
+      address: p.formattedAddress,
+      lat: p.location?.latitude,
+      lng: p.location?.longitude,
+      providerUrl: p.googleMapsUri,
+    },
+  };
+}
