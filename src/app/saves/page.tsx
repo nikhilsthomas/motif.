@@ -11,7 +11,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
-import { PLATFORM_LABEL, type Save } from "@/lib/format";
+import { PLATFORM_LABEL, hostname, type Save } from "@/lib/format";
 
 const FILTERS = ["all", "needs_review", "youtube", "tiktok", "instagram", "web"] as const;
 type Filter = (typeof FILTERS)[number];
@@ -27,7 +27,7 @@ export default function SavesPage() {
       if (filter === "needs_review" && s.status !== "needs_review") return false;
       if (filter !== "all" && filter !== "needs_review" && s.platform !== filter) return false;
       if (!term) return true;
-      return [s.title, s.authorName, s.description, s.note, ...s.placeNames]
+      return [s.title ?? hostname(s.sourceUrl), s.authorName, s.description, s.note, ...s.placeNames]
         .filter(Boolean)
         .some((t) => t!.toLowerCase().includes(term));
     });
