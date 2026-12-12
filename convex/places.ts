@@ -29,7 +29,13 @@ export const confirmMention = mutation({
   args: { mentionId: v.id("placeMentions") },
   handler: async (ctx, { mentionId }) => {
     const mention = await ensurePlace(ctx, mentionId);
-    await ctx.db.patch(mentionId, { reviewStatus: "confirmed", updatedAt: Date.now() });
+    const now = Date.now();
+    // A shared place takes the category the user confirmed.
+    const place = await ctx.db.get(mention.placeId);
+    if (place && place.category !== mention.category) {
+      await ctx.db.patch(place._id, { category: mention.category, updatedAt: now });
+    }
+    await ctx.db.patch(mentionId, { reviewStatus: "confirmed", updatedAt: now });
     await refreshReviewStatus(ctx, mention.saveId);
   },
 });
