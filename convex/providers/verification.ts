@@ -8,12 +8,25 @@ export type VerifiedPlace = {
   lat?: number;
   lng?: number;
   providerUrl?: string;
+  city?: string;
+  country?: string;
 };
 
 export type VerificationResult =
   | { status: "found"; place: VerifiedPlace }
   | { status: "not_found" }
   | { status: "not_configured"; message: string };
+
+function simplify(s: string): string {
+  return s.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+}
+
+function namesMatch(query: string, candidate?: string): boolean {
+  if (!candidate) return false;
+  const a = simplify(query);
+  const b = simplify(candidate);
+  return a.length > 0 && b.length > 0 && (a.includes(b) || b.includes(a));
+}
 
 export function verificationProviderId(): string | null {
   return process.env.GOOGLE_PLACES_API_KEY ? "google_places" : null;
@@ -36,7 +49,7 @@ export async function verifyPlace(query: {
     headers: {
       "Content-Type": "application/json",
       "X-Goog-Api-Key": key,
-      "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri",
+      "X-Goog-FieldMask": "places.id,places.displayName,places.formattedAddress,places.location,places.googleMapsUri,places.addressComponents",
     },
     body: JSON.stringify({
       textQuery: [query.name, query.city, query.country].filter(Boolean).join(", "),
@@ -51,10 +64,16 @@ export async function verifyPlace(query: {
       formattedAddress?: string;
       location?: { latitude: number; longitude: number };
       googleMapsUri?: string;
+      addressComponents?: { longText?: string; types?: string[] }[];
     }[];
   };
   const p = data.places?.[0];
-  if (!p) return { status: "not_found" };
+  // Text Search always returns its best guess; only accept it when the names match.
+  if (!p || !namesMatch(query.name, p.displayName?.text)) return { status: "not_found" };
+  const component = (...types: string[]) =>
+    types
+      .map((t) => p.addressComponents?.find((c) => c.types?.includes(t))?.longText)
+      .find(Boolean);
   return {
     status: "found",
     place: {
@@ -65,6 +84,8 @@ export async function verifyPlace(query: {
       lat: p.location?.latitude,
       lng: p.location?.longitude,
       providerUrl: p.googleMapsUri,
+      city: component("locality", "postal_town", "administrative_area_level_2"),
+      country: component("country"),
     },
   };
 }
