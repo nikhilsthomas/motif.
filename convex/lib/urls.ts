@@ -19,7 +19,18 @@ const TRACKING_PARAMS = [
 /** Extracts the first http(s) URL from free text (e.g. a share-sheet payload). */
 export function extractUrl(input: string): string | null {
   const match = input.match(/https?:\/\/[^\s<>"']+/i);
-  if (match) return match[0].replace(/[),.]+$/, "");
+  if (match) {
+    let url = match[0];
+    // Strip trailing punctuation and unbalanced closing parentheses (e.g. "(see https://x.com/a)").
+    for (;;) {
+      const stripped = url.replace(/[.,;:!?]+$/, "");
+      const unbalanced =
+        stripped.endsWith(")") && (stripped.match(/\(/g)?.length ?? 0) < (stripped.match(/\)/g)?.length ?? 0);
+      const next = unbalanced ? stripped.slice(0, -1) : stripped;
+      if (next === url) return url;
+      url = next;
+    }
+  }
   const trimmed = input.trim();
   if (/^[\w-]+(\.[\w-]+)+(\/\S*)?$/.test(trimmed)) return `https://${trimmed}`;
   return null;
