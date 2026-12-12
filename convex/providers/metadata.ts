@@ -155,7 +155,7 @@ function metaContent(html: string, key: string): string | undefined {
   // Parse each <meta> tag on its own so attributes never span tags.
   for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
     const attrs: Record<string, string> = {};
-    for (const m of tag.matchAll(/([\w:-]+)\s*=\s*(["'])(.*?)\2/gs)) attrs[m[1].toLowerCase()] = m[3];
+    for (const m of tag.matchAll(/([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g)) attrs[m[1].toLowerCase()] = m[3];
     const names = [attrs.property, attrs.name].map((n) => n?.toLowerCase());
     if (names.includes(key) && attrs.content) return decodeEntities(attrs.content.trim());
   }
