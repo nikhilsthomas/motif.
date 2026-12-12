@@ -19,13 +19,19 @@ export const getSave = internalQuery({
 
 export const pendingMentions = internalQuery({
   args: { saveId: v.id("saves") },
-  handler: async (ctx, { saveId }) =>
-    (
-      await ctx.db
-        .query("placeMentions")
-        .withIndex("by_save", (q) => q.eq("saveId", saveId))
-        .collect()
-    ).filter((m) => m.reviewStatus !== "rejected" && !m.placeId),
+  handler: async (ctx, { saveId }) => {
+    const mentions = await ctx.db
+      .query("placeMentions")
+      .withIndex("by_save", (q) => q.eq("saveId", saveId))
+      .collect();
+    const pending = [];
+    for (const m of mentions) {
+      if (m.reviewStatus === "rejected") continue;
+      const place = m.placeId ? await ctx.db.get(m.placeId) : null;
+      if (place?.verification !== "verified") pending.push(m);
+    }
+    return pending;
+  },
 });
 
 export const patchSave = internalMutation({
@@ -123,29 +129,51 @@ export const linkVerifiedPlace = internalMutation({
     lat: v.optional(v.number()),
     lng: v.optional(v.number()),
     providerUrl: v.optional(v.string()),
+    city: v.optional(v.string()),
+    country: v.optional(v.string()),
   },
-  handler: async (ctx, { mentionId, ...place }) => {
+  handler: async (ctx, { mentionId, city, country, ...place }) => {
     const mention = await ctx.db.get(mentionId);
     if (!mention) return;
     const now = Date.now();
+    const current = mention.placeId ? await ctx.db.get(mention.placeId) : null;
     const existing = await ctx.db
       .query("places")
       .withIndex("by_providerPlaceId", (q) =>
         q.eq("provider", place.provider).eq("providerPlaceId", place.providerPlaceId),
       )
       .first();
-    const placeId =
-      existing?._id ??
-      (await ctx.db.insert("places", {
-        ...place,
-        category: mention.category,
-        city: mention.city,
-        country: mention.country,
-        verification: "verified",
-        verifiedAt: now,
-        createdAt: now,
-        updatedAt: now,
-      }));
+
+    if (existing) {
+      // A user-confirmed category wins over one copied from an earlier suggestion.
+      if (mention.reviewStatus === "confirmed" && existing.category !== mention.category) {
+        await ctx.db.patch(existing._id, { category: mention.category, updatedAt: now });
+      }
+      // Unverified places are created per mention, so the old one is now orphaned.
+      if (current && current._id !== existing._id && current.verification !== "verified") {
+        await ctx.db.delete(current._id);
+      }
+      await ctx.db.patch(mentionId, { placeId: existing._id, updatedAt: now });
+      return;
+    }
+
+    const verified = {
+      ...place,
+      city: mention.city ?? city,
+      country: mention.country ?? country,
+      verification: "verified" as const,
+      verifiedAt: now,
+      updatedAt: now,
+    };
+    if (current && current.verification !== "verified") {
+      await ctx.db.patch(current._id, verified);
+      return;
+    }
+    const placeId = await ctx.db.insert("places", {
+      ...verified,
+      category: mention.category,
+      createdAt: now,
+    });
     await ctx.db.patch(mentionId, { placeId, updatedAt: now });
   },
 });
