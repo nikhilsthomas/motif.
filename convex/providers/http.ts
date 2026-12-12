@@ -35,7 +35,11 @@ export async function readTextCapped(res: Response, maxBytes: number, timeoutMs 
   const reader = res.body.getReader();
   const chunks: Uint8Array[] = [];
   let total = 0;
-  const timer = setTimeout(() => void reader.cancel().catch(() => {}), timeoutMs);
+  let timedOut = false;
+  const timer = setTimeout(() => {
+    timedOut = true;
+    void reader.cancel().catch(() => {});
+  }, timeoutMs);
   try {
     while (total < maxBytes) {
       const { done, value } = await reader.read();
@@ -46,6 +50,9 @@ export async function readTextCapped(res: Response, maxBytes: number, timeoutMs 
   } finally {
     clearTimeout(timer);
     void reader.cancel().catch(() => {});
+  }
+  if (timedOut && total < maxBytes) {
+    throw new TransientProviderError(`${new URL(res.url || "http://unknown").hostname} body timed out`);
   }
   const buf = new Uint8Array(total);
   let offset = 0;
