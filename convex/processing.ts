@@ -93,6 +93,8 @@ export const recordExtraction = internalMutation({
     ),
   },
   handler: async (ctx, { saveId, provider, places }) => {
+    // The save may have been deleted while extraction was running.
+    if (!(await ctx.db.get(saveId))) return;
     const existing = await ctx.db
       .query("placeMentions")
       .withIndex("by_save", (q) => q.eq("saveId", saveId))
