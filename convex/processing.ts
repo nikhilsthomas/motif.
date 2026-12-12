@@ -43,6 +43,7 @@ export const patchSave = internalMutation({
     status: v.optional(saveStatus),
     incrementAttempts: v.optional(v.boolean()),
     resetAttempts: v.optional(v.boolean()),
+    replaceMetadata: v.optional(v.boolean()),
     lastError: v.optional(v.string()),
     clearError: v.optional(v.boolean()),
     title: v.optional(v.string()),
@@ -64,11 +65,23 @@ export const patchSave = internalMutation({
     verificationMessage: v.optional(v.string()),
     verifiedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { saveId, incrementAttempts, resetAttempts, clearError, ...fields }) => {
+  handler: async (ctx, { saveId, incrementAttempts, resetAttempts, replaceMetadata, clearError, ...fields }) => {
     const save = await ctx.db.get(saveId);
     if (!save) return;
     const now = Date.now();
-    const patch: Partial<Doc<"saves">> = { ...fields, updatedAt: now };
+    // A fresh metadata fetch replaces every metadata field, including ones now absent.
+    const cleared: Partial<Doc<"saves">> = replaceMetadata
+      ? {
+          title: undefined,
+          description: undefined,
+          authorName: undefined,
+          authorUrl: undefined,
+          thumbnailUrl: undefined,
+          siteName: undefined,
+          metadataMessage: undefined,
+        }
+      : {};
+    const patch: Partial<Doc<"saves">> = { ...cleared, ...fields, updatedAt: now };
     if (incrementAttempts) {
       patch.attempts = save.attempts + 1;
       patch.lastAttemptAt = now;
@@ -242,6 +255,7 @@ export const processSave = internalAction({
         saveId,
         status: "extracting",
         metadataStatus: meta.status,
+        replaceMetadata: meta.status === "completed",
         metadataProvider: meta.provider,
         metadataMessage: meta.message,
         metadataFetchedAt: Date.now(),
