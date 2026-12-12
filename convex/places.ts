@@ -31,7 +31,7 @@ export const confirmMention = mutation({
     const mention = await ensurePlace(ctx, mentionId);
     const now = Date.now();
     // A shared place takes the category the user confirmed.
-    const place = await ctx.db.get(mention.placeId);
+    const place = mention.placeId ? await ctx.db.get(mention.placeId) : null;
     if (place && place.category !== mention.category) {
       await ctx.db.patch(place._id, { category: mention.category, updatedAt: now });
     }
