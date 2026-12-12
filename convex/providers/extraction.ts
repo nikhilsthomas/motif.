@@ -98,13 +98,14 @@ function sanitize(raw: unknown, sourceText: string): ExtractedPlace[] {
     const name = p.name.trim();
     // Drop anything whose name does not appear in the source text.
     if (!haystack.includes(name.toLowerCase())) continue;
-    const key = name.toLowerCase();
+    const city = typeof p.city === "string" && p.city ? p.city : undefined;
+    const key = `${name.toLowerCase()}|${city?.toLowerCase() ?? ""}`;
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
       name,
       category: CATEGORIES.includes(p.category as Category) ? (p.category as Category) : "other",
-      city: typeof p.city === "string" && p.city ? p.city : undefined,
+      city,
       country: typeof p.country === "string" && p.country ? p.country : undefined,
       evidence: typeof p.evidence === "string" ? p.evidence.slice(0, 300) : undefined,
       confidence:

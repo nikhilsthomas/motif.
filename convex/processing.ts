@@ -12,6 +12,9 @@ import { refreshReviewStatus } from "./lib/reviews";
 
 const MAX_ATTEMPTS = 3;
 
+const placeKey = (p: { name: string; city?: string }) =>
+  `${p.name.toLowerCase()}|${p.city?.toLowerCase() ?? ""}`;
+
 export const getSave = internalQuery({
   args: { saveId: v.id("saves") },
   handler: (ctx, { saveId }) => ctx.db.get(saveId),
@@ -101,11 +104,11 @@ export const recordExtraction = internalMutation({
     const kept = new Set(
       existing
         .filter((m) => m.origin === "manual" || m.reviewStatus !== "pending")
-        .map((m) => m.name.toLowerCase()),
+        .map((m) => placeKey(m)),
     );
     const now = Date.now();
     for (const p of places) {
-      if (kept.has(p.name.toLowerCase())) continue;
+      if (kept.has(placeKey(p))) continue;
       await ctx.db.insert("placeMentions", {
         saveId,
         ...p,
