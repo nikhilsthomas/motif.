@@ -1,4 +1,4 @@
-import type { Platform } from "../lib/urls";
+import { normalizeUrl, type Platform } from "../lib/urls";
 import { fetchWithTimeout } from "./http";
 
 export type MetadataResult = {
@@ -57,7 +57,7 @@ const youtube: MetadataProvider = {
       "youtube_oembed",
     );
     const key = process.env.YOUTUBE_API_KEY;
-    const id = new URL(url).searchParams.get("v");
+    const id = new URL(normalizeUrl(url).normalized).searchParams.get("v");
     if (result.status !== "completed" || !key || !id) return result;
     const res = await fetchWithTimeout(
       `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${id}&key=${key}`,
