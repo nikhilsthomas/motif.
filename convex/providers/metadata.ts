@@ -152,13 +152,12 @@ function decodeEntities(s: string): string {
 }
 
 function metaContent(html: string, key: string): string | undefined {
-  const patterns = [
-    new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=(["'])(.*?)\\1`, "is"),
-    new RegExp(`<meta[^>]+content=(["'])(.*?)\\1[^>]*(?:property|name)=["']${key}["']`, "is"),
-  ];
-  for (const re of patterns) {
-    const m = html.match(re);
-    if (m?.[2]) return decodeEntities(m[2].trim());
+  // Parse each <meta> tag on its own so attributes never span tags.
+  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+    const attrs: Record<string, string> = {};
+    for (const m of tag.matchAll(/([\w:-]+)\s*=\s*(["'])(.*?)\2/gs)) attrs[m[1].toLowerCase()] = m[3];
+    const names = [attrs.property, attrs.name].map((n) => n?.toLowerCase());
+    if (names.includes(key) && attrs.content) return decodeEntities(attrs.content.trim());
   }
   return undefined;
 }
