@@ -4,6 +4,8 @@ import { internal } from "./_generated/api";
 import { extractUrl, normalizeUrl } from "./lib/urls";
 import { platform } from "./schema";
 
+const IN_PROGRESS: string[] = ["queued", "fetching_metadata", "extracting", "verifying"];
+
 export const create = mutation({
   args: { input: v.string(), note: v.optional(v.string()) },
   handler: async (ctx, { input, note }) => {
@@ -20,7 +22,21 @@ export const create = mutation({
       .query("saves")
       .withIndex("by_normalizedUrl", (q) => q.eq("normalizedUrl", parsed.normalized))
       .first();
-    if (existing) return { saveId: existing._id, duplicate: true };
+    if (existing) {
+      // A caption pasted with a re-shared link is new text for extraction to read.
+      const extra = note?.trim();
+      if (extra && !existing.note?.includes(extra)) {
+        await ctx.db.patch(existing._id, {
+          note: existing.note ? `${existing.note}\n\n${extra}` : extra,
+          updatedAt: Date.now(),
+        });
+        if (!IN_PROGRESS.includes(existing.status)) {
+          await ctx.db.patch(existing._id, { status: "queued", attempts: 0, lastError: undefined });
+          await ctx.scheduler.runAfter(0, internal.processing.processSave, { saveId: existing._id });
+        }
+      }
+      return { saveId: existing._id, duplicate: true };
+    }
 
     const now = Date.now();
     const saveId = await ctx.db.insert("saves", {
@@ -85,7 +101,7 @@ export const retry = mutation({
   handler: async (ctx, { id }) => {
     const save = await ctx.db.get(id);
     if (!save) throw new ConvexError("Save not found.");
-    if (["queued", "fetching_metadata", "extracting", "verifying"].includes(save.status)) return;
+    if (IN_PROGRESS.includes(save.status)) return;
     await ctx.db.patch(id, {
       status: "queued",
       attempts: 0,
