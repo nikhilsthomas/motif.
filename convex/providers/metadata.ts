@@ -131,12 +131,12 @@ function decodeEntities(s: string): string {
 
 function metaContent(html: string, key: string): string | undefined {
   const patterns = [
-    new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=["']([^"']*)["']`, "i"),
-    new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]*(?:property|name)=["']${key}["']`, "i"),
+    new RegExp(`<meta[^>]+(?:property|name)=["']${key}["'][^>]*content=(["'])(.*?)\\1`, "is"),
+    new RegExp(`<meta[^>]+content=(["'])(.*?)\\1[^>]*(?:property|name)=["']${key}["']`, "is"),
   ];
   for (const re of patterns) {
     const m = html.match(re);
-    if (m?.[1]) return decodeEntities(m[1].trim());
+    if (m?.[2]) return decodeEntities(m[2].trim());
   }
   return undefined;
 }
