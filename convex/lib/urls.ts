@@ -1,10 +1,11 @@
 export const PLATFORMS = ["youtube", "tiktok", "instagram", "web"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
-const TRACKING_PARAMS = [
-  /^utm_/i,
-  /^fbclid$/i,
-  /^gclid$/i,
+// Safe to drop on any site.
+const UNIVERSAL_TRACKING_PARAMS = [/^utm_/i, /^fbclid$/i, /^gclid$/i];
+// Only known to be tracking on the supported social platforms.
+const SOCIAL_TRACKING_PARAMS = [
+  ...UNIVERSAL_TRACKING_PARAMS,
   /^igsh(id)?$/i,
   /^si$/i,
   /^feature$/i,
@@ -58,7 +59,9 @@ export function normalizeUrl(raw: string): { url: URL; normalized: string; platf
   out.protocol = "https:";
   // Hash-routed pages ("#/path", "#!/path") are distinct pages; other fragments are anchors.
   if (!/^#!?\//.test(out.hash)) out.hash = "";
-  out.hostname = out.hostname.toLowerCase().replace(/^(www\.|m\.|mobile\.)/, "");
+  // m./mobile. are only known aliases on the social platforms; elsewhere they can be different sites.
+  const prefix = platform === "web" ? /^www\./ : /^(www\.|m\.|mobile\.)/;
+  out.hostname = out.hostname.toLowerCase().replace(prefix, "");
 
   if (platform === "youtube") {
     let id: string | null = null;
@@ -72,7 +75,8 @@ export function normalizeUrl(raw: string): { url: URL; normalized: string; platf
   }
 
   for (const key of [...out.searchParams.keys()]) {
-    if (TRACKING_PARAMS.some((re) => re.test(key))) out.searchParams.delete(key);
+    const tracking = platform === "web" ? UNIVERSAL_TRACKING_PARAMS : SOCIAL_TRACKING_PARAMS;
+    if (tracking.some((re) => re.test(key))) out.searchParams.delete(key);
   }
   if (platform === "instagram" || platform === "tiktok") out.search = "";
   out.searchParams.sort();
