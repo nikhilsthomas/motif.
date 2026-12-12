@@ -27,7 +27,8 @@ export const create = mutation({
       const extra = note?.trim();
       if (extra && !existing.note?.includes(extra)) {
         await ctx.db.patch(existing._id, {
-          note: existing.note ? `${existing.note}\n\n${extra}` : extra,
+          // Newest caption first so it survives prompt length limits.
+          note: existing.note ? `${extra}\n\n${existing.note}` : extra,
           updatedAt: Date.now(),
         });
         if (!IN_PROGRESS.includes(existing.status)) {
