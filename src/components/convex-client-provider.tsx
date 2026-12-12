@@ -3,7 +3,12 @@
 import { ConvexProvider, ConvexReactClient } from "convex/react";
 import type { ReactNode } from "react";
 
-const url = process.env.NEXT_PUBLIC_CONVEX_URL;
+const configured = process.env.NEXT_PUBLIC_CONVEX_URL;
+// A path (e.g. "/__devin/port/3210") means the backend is proxied on the app's own origin.
+const url =
+  configured?.startsWith("/")
+    ? `${typeof window === "undefined" ? "http://localhost" : window.location.origin}${configured}`
+    : configured;
 const convex = url ? new ConvexReactClient(url) : null;
 
 export function ConvexClientProvider({ children }: { children: ReactNode }) {
