@@ -1,5 +1,5 @@
 import { normalizeUrl, type Platform } from "../lib/urls";
-import { fetchWithTimeout, readTextCapped } from "./http";
+import { fetchWithTimeout, readJson, readTextCapped } from "./http";
 
 export type MetadataResult = {
   status: "completed" | "unavailable" | "not_configured";
@@ -36,7 +36,7 @@ async function fetchOEmbed(endpoint: string, provider: string): Promise<Metadata
       message: `The platform returned ${res.status}. The post may be private, removed or region-restricted.`,
     };
   }
-  const data = (await res.json()) as OEmbed;
+  const data = (await readJson(res)) as OEmbed;
   return {
     status: "completed",
     provider,
@@ -64,7 +64,7 @@ const youtube: MetadataProvider = {
       `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${id}&key=${key}`,
     );
     if (!res.ok) return result;
-    const data = (await res.json()) as {
+    const data = (await readJson(res)) as {
       items?: {
         snippet?: {
           title?: string;

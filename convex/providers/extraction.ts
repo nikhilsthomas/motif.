@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from "./http";
+import { fetchWithTimeout, readJson } from "./http";
 
 export const CATEGORIES = [
   "destination",
@@ -145,7 +145,7 @@ async function extractWithOpenAI(text: string, apiKey: string): Promise<Extracti
   if (!res.ok) {
     return { status: "unavailable", provider, message: `OpenAI returned ${res.status}.` };
   }
-  const data = (await res.json()) as { choices?: { message?: { content?: string } }[] };
+  const data = (await readJson(res)) as { choices?: { message?: { content?: string } }[] };
   const content = data.choices?.[0]?.message?.content ?? "{}";
   return { status: "completed", provider, places: sanitize(JSON.parse(content), text) };
 }
@@ -177,7 +177,7 @@ async function extractWithAnthropic(text: string, apiKey: string): Promise<Extra
   if (!res.ok) {
     return { status: "unavailable", provider, message: `Anthropic returned ${res.status}.` };
   }
-  const data = (await res.json()) as { content?: { type: string; input?: unknown }[] };
+  const data = (await readJson(res)) as { content?: { type: string; input?: unknown }[] };
   const tool = data.content?.find((c) => c.type === "tool_use");
   return { status: "completed", provider, places: sanitize(tool?.input ?? {}, text) };
 }

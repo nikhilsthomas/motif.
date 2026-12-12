@@ -62,3 +62,13 @@ export async function readTextCapped(res: Response, maxBytes: number, timeoutMs 
   }
   return new TextDecoder().decode(buf.subarray(0, maxBytes));
 }
+
+/** Parses a JSON body, treating a stalled or cut-off body as transient. */
+export async function readJson(res: Response, timeoutMs = 10_000): Promise<unknown> {
+  const text = await readTextCapped(res, 5_000_000, timeoutMs);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new TransientProviderError(`${new URL(res.url || "http://unknown").hostname} sent an incomplete response`);
+  }
+}

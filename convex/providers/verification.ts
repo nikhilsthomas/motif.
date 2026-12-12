@@ -1,4 +1,4 @@
-import { fetchWithTimeout } from "./http";
+import { fetchWithTimeout, readJson } from "./http";
 
 export type VerifiedPlace = {
   provider: string;
@@ -57,7 +57,7 @@ export async function verifyPlace(query: {
     }),
   });
   if (!res.ok) return { status: "not_found" };
-  const data = (await res.json()) as {
+  const data = (await readJson(res)) as {
     places?: {
       id: string;
       displayName?: { text?: string };
