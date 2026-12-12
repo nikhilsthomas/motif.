@@ -28,3 +28,30 @@ export async function fetchWithTimeout(
     clearTimeout(timer);
   }
 }
+
+/** Reads at most `maxBytes` of a response body, giving up after `timeoutMs`. */
+export async function readTextCapped(res: Response, maxBytes: number, timeoutMs = 10_000): Promise<string> {
+  if (!res.body) return "";
+  const reader = res.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  const timer = setTimeout(() => void reader.cancel().catch(() => {}), timeoutMs);
+  try {
+    while (total < maxBytes) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      chunks.push(value);
+      total += value.byteLength;
+    }
+  } finally {
+    clearTimeout(timer);
+    void reader.cancel().catch(() => {});
+  }
+  const buf = new Uint8Array(total);
+  let offset = 0;
+  for (const c of chunks) {
+    buf.set(c, offset);
+    offset += c.byteLength;
+  }
+  return new TextDecoder().decode(buf.subarray(0, maxBytes));
+}

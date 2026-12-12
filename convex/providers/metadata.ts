@@ -1,5 +1,5 @@
 import { normalizeUrl, type Platform } from "../lib/urls";
-import { fetchWithTimeout } from "./http";
+import { fetchWithTimeout, readTextCapped } from "./http";
 
 export type MetadataResult = {
   status: "completed" | "unavailable" | "not_configured";
@@ -172,7 +172,7 @@ const openGraph: MetadataProvider = {
     if (!(res.headers.get("content-type") ?? "").includes("html")) {
       return { status: "unavailable", provider: "open_graph", message: "The link is not a web page." };
     }
-    const html = (await res.text()).slice(0, 500_000);
+    const html = await readTextCapped(res, 500_000);
     const titleTag = html.match(/<title[^>]*>([^<]*)<\/title>/i)?.[1];
     const image = metaContent(html, "og:image");
     return {
