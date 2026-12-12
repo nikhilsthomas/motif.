@@ -141,17 +141,31 @@ function metaContent(html: string, key: string): string | undefined {
   return undefined;
 }
 
+const MAX_REDIRECTS = 5;
+
 const openGraph: MetadataProvider = {
   id: "open_graph",
   supports: (p) => p === "web",
   async fetch(url) {
-    if (isPrivateHost(new URL(url).hostname)) {
-      return { status: "unavailable", provider: "open_graph", message: "Private network addresses are not fetched." };
+    // Follow redirects manually so every hop is checked against private hosts.
+    let current = new URL(url);
+    let res: Response | undefined;
+    for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+      if (!["http:", "https:"].includes(current.protocol) || isPrivateHost(current.hostname)) {
+        return { status: "unavailable", provider: "open_graph", message: "Private network addresses are not fetched." };
+      }
+      res = await fetchWithTimeout(current.toString(), {
+        headers: { "User-Agent": "MOTIFBot/0.1 (+metadata preview)", Accept: "text/html" },
+        redirect: "manual",
+      });
+      const location = res.headers.get("location");
+      if (res.status < 300 || res.status >= 400 || !location) break;
+      current = new URL(location, current);
+      res = undefined;
     }
-    const res = await fetchWithTimeout(url, {
-      headers: { "User-Agent": "MOTIFBot/0.1 (+metadata preview)", Accept: "text/html" },
-      redirect: "follow",
-    });
+    if (!res) {
+      return { status: "unavailable", provider: "open_graph", message: "The page redirected too many times." };
+    }
     if (!res.ok) {
       return { status: "unavailable", provider: "open_graph", message: `The page returned ${res.status}.` };
     }
@@ -166,7 +180,7 @@ const openGraph: MetadataProvider = {
       provider: "open_graph",
       title: metaContent(html, "og:title") ?? (titleTag ? decodeEntities(titleTag.trim()) : undefined),
       description: metaContent(html, "og:description") ?? metaContent(html, "description"),
-      thumbnailUrl: image ? new URL(image, url).toString() : undefined,
+      thumbnailUrl: image ? new URL(image, current).toString() : undefined,
       siteName: metaContent(html, "og:site_name"),
     };
   },
