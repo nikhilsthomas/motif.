@@ -58,16 +58,38 @@ const youtube: MetadataProvider = {
     );
     const key = process.env.YOUTUBE_API_KEY;
     const id = new URL(normalizeUrl(url).normalized).searchParams.get("v");
-    if (result.status !== "completed" || !key || !id) return result;
+    if (!key || !id) return result;
+    // The Data API also covers public videos whose oEmbed is disabled (embedding off).
     const res = await fetchWithTimeout(
       `https://www.googleapis.com/youtube/v3/videos?part=snippet&id=${id}&key=${key}`,
     );
     if (!res.ok) return result;
-    const data = (await res.json()) as { items?: { snippet?: { description?: string } }[] };
-    const description = data.items?.[0]?.snippet?.description;
-    return description
-      ? { ...result, description, provider: "youtube_oembed+youtube_data_api" }
-      : result;
+    const data = (await res.json()) as {
+      items?: {
+        snippet?: {
+          title?: string;
+          description?: string;
+          channelTitle?: string;
+          thumbnails?: Record<string, { url?: string }>;
+        };
+      }[];
+    };
+    const snippet = data.items?.[0]?.snippet;
+    if (!snippet) return result;
+    if (result.status === "completed") {
+      return snippet.description
+        ? { ...result, description: snippet.description, provider: "youtube_oembed+youtube_data_api" }
+        : result;
+    }
+    return {
+      status: "completed",
+      provider: "youtube_data_api",
+      title: snippet.title || undefined,
+      description: snippet.description || undefined,
+      authorName: snippet.channelTitle || undefined,
+      thumbnailUrl: snippet.thumbnails?.high?.url ?? snippet.thumbnails?.default?.url,
+      siteName: "YouTube",
+    };
   },
 };
 
