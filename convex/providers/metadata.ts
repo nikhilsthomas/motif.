@@ -143,6 +143,14 @@ function metaContent(html: string, key: string): string | undefined {
 
 const MAX_REDIRECTS = 5;
 
+function absoluteUrl(href: string, base: URL): string | undefined {
+  try {
+    return new URL(href, base).toString();
+  } catch {
+    return undefined;
+  }
+}
+
 const openGraph: MetadataProvider = {
   id: "open_graph",
   supports: (p) => p === "web",
@@ -180,7 +188,7 @@ const openGraph: MetadataProvider = {
       provider: "open_graph",
       title: metaContent(html, "og:title") ?? (titleTag ? decodeEntities(titleTag.trim()) : undefined),
       description: metaContent(html, "og:description") ?? metaContent(html, "description"),
-      thumbnailUrl: image ? new URL(image, current).toString() : undefined,
+      thumbnailUrl: image ? absoluteUrl(image, current) : undefined,
       siteName: metaContent(html, "og:site_name"),
     };
   },
