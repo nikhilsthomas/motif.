@@ -76,7 +76,6 @@ export function normalizeUrl(raw: string): { url: URL; normalized: string; platf
   }
   if (platform === "instagram" || platform === "tiktok") out.search = "";
   out.searchParams.sort();
-  let normalized = out.toString();
-  if (normalized.endsWith("/") && out.pathname !== "/") normalized = normalized.slice(0, -1);
-  return { url, platform, normalized };
+  if (out.pathname.length > 1 && out.pathname.endsWith("/")) out.pathname = out.pathname.slice(0, -1);
+  return { url, platform, normalized: out.toString() };
 }
