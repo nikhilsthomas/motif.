@@ -11,6 +11,8 @@ export type MetadataResult = {
   authorUrl?: string;
   thumbnailUrl?: string;
   siteName?: string;
+  /** Some fields could not be fetched this time; keep earlier values for them. */
+  partial?: boolean;
 };
 
 interface MetadataProvider {
@@ -78,7 +80,7 @@ const youtube: MetadataProvider = {
       data = (await readJson(res)) as typeof data;
     } catch (err) {
       // Keep usable oEmbed metadata when only the description lookup is failing.
-      if (result.status === "completed") return result;
+      if (result.status === "completed") return { ...result, partial: true };
       throw err;
     }
     const snippet = data.items?.[0]?.snippet;

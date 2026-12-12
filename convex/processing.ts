@@ -263,6 +263,7 @@ export const processSave = internalAction({
           authorName: save.authorName,
         };
       }
+      if (meta.partial) meta.description ??= save.description;
       await ctx.runMutation(internal.processing.patchSave, {
         saveId,
         status: "extracting",
