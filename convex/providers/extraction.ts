@@ -87,6 +87,9 @@ type RawPlace = {
   confidence?: unknown;
 };
 
+export const placeKey = (p: { name: string; city?: string; country?: string }) =>
+  [p.name, p.city ?? "", p.country ?? ""].map((v) => v.trim().toLowerCase()).join("|");
+
 function sanitize(raw: unknown, sourceText: string): ExtractedPlace[] {
   const list = (raw as { places?: RawPlace[] })?.places;
   if (!Array.isArray(list)) return [];
@@ -99,14 +102,15 @@ function sanitize(raw: unknown, sourceText: string): ExtractedPlace[] {
     // Drop anything whose name does not appear in the source text.
     if (!haystack.includes(name.toLowerCase())) continue;
     const city = typeof p.city === "string" && p.city ? p.city : undefined;
-    const key = `${name.toLowerCase()}|${city?.toLowerCase() ?? ""}`;
+    const country = typeof p.country === "string" && p.country ? p.country : undefined;
+    const key = placeKey({ name, city, country });
     if (seen.has(key)) continue;
     seen.add(key);
     out.push({
       name,
       category: CATEGORIES.includes(p.category as Category) ? (p.category as Category) : "other",
       city,
-      country: typeof p.country === "string" && p.country ? p.country : undefined,
+      country,
       evidence: typeof p.evidence === "string" ? p.evidence.slice(0, 300) : undefined,
       confidence:
         typeof p.confidence === "number" ? Math.max(0, Math.min(1, p.confidence)) : undefined,

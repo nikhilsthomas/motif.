@@ -4,7 +4,7 @@ import type { ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { fetchMetadata } from "./providers/metadata";
-import { extractPlaces } from "./providers/extraction";
+import { extractPlaces, placeKey } from "./providers/extraction";
 import { verificationProviderId, verifyPlace } from "./providers/verification";
 import { TransientProviderError } from "./providers/http";
 import { placeCategory, saveStatus, stageStatus } from "./schema";
@@ -12,8 +12,6 @@ import { refreshReviewStatus } from "./lib/reviews";
 
 const MAX_ATTEMPTS = 3;
 
-const placeKey = (p: { name: string; city?: string }) =>
-  `${p.name.toLowerCase()}|${p.city?.toLowerCase() ?? ""}`;
 
 export const getSave = internalQuery({
   args: { saveId: v.id("saves") },
