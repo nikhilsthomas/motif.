@@ -42,6 +42,7 @@ export const patchSave = internalMutation({
     saveId: v.id("saves"),
     status: v.optional(saveStatus),
     incrementAttempts: v.optional(v.boolean()),
+    resetAttempts: v.optional(v.boolean()),
     lastError: v.optional(v.string()),
     clearError: v.optional(v.boolean()),
     title: v.optional(v.string()),
@@ -63,7 +64,7 @@ export const patchSave = internalMutation({
     verificationMessage: v.optional(v.string()),
     verifiedAt: v.optional(v.number()),
   },
-  handler: async (ctx, { saveId, incrementAttempts, clearError, ...fields }) => {
+  handler: async (ctx, { saveId, incrementAttempts, resetAttempts, clearError, ...fields }) => {
     const save = await ctx.db.get(saveId);
     if (!save) return;
     const now = Date.now();
@@ -72,6 +73,7 @@ export const patchSave = internalMutation({
       patch.attempts = save.attempts + 1;
       patch.lastAttemptAt = now;
     }
+    if (resetAttempts) patch.attempts = 0;
     if (clearError) patch.lastError = undefined;
     await ctx.db.patch(saveId, patch);
   },
@@ -286,6 +288,12 @@ export const processSave = internalAction({
         ...verification,
       });
       await ctx.runMutation(internal.processing.finalize, { saveId });
+      // A caption added while this run was in progress needs another pass.
+      const latest = await ctx.runQuery(internal.processing.getSave, { saveId });
+      if (latest && latest.note !== save.note) {
+        await ctx.runMutation(internal.processing.patchSave, { saveId, status: "queued", resetAttempts: true });
+        await ctx.scheduler.runAfter(0, internal.processing.processSave, { saveId });
+      }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       const attempts = save.attempts + 1;
