@@ -153,9 +153,11 @@ function decodeEntities(s: string): string {
 
 function metaContent(html: string, key: string): string | undefined {
   // Parse each <meta> tag on its own so attributes never span tags.
-  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
+  for (const tag of html.match(/<meta\b(?:[^>"']|"[^"]*"|'[^']*')*>/gi) ?? []) {
     const attrs: Record<string, string> = {};
-    for (const m of tag.matchAll(/([\w:-]+)\s*=\s*(["'])([\s\S]*?)\2/g)) attrs[m[1].toLowerCase()] = m[3];
+    for (const m of tag.matchAll(/([\w:-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/g)) {
+      attrs[m[1].toLowerCase()] = m[2] ?? m[3] ?? m[4];
+    }
     const names = [attrs.property, attrs.name].map((n) => n?.toLowerCase());
     if (names.includes(key) && attrs.content) return decodeEntities(attrs.content.trim());
   }
